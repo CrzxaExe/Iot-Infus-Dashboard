@@ -67,11 +67,12 @@ function adjust(delta: number) {
 function confirmSetpoint() {
   if (!device.value || !hasPendingSetpoint.value || pendingSetpoint.value === null) return
   const targetTpm = pendingSetpoint.value
+  const totalMl = Math.max(1, Math.round(pendingVolume.value ?? currentVolumeSetting.value))
   store.updateDevice(device.value.id, { targetTpm })
   const updated = store.findDevice(device.value.id)
   if (updated) tabs.syncTab(updated)
-  realtime.sendCommand(device.value.id, 'set', { tpm: targetTpm, servoAngle: toServoAngle(targetTpm) })
-  notify.triggerToast({ title: 'Perintah setpoint dikirim', message: `${device.value.id} Â· setpoint ${targetTpm} TPM`, level: 'info', deviceId: device.value.id })
+  realtime.sendCommand(device.value.id, 'set', { tpm: targetTpm, servoAngle: toServoAngle(targetTpm), volume: totalMl })
+  notify.triggerToast({ title: 'Perintah setpoint dikirim', message: `${device.value.id} · setpoint ${targetTpm} TPM`, level: 'info', deviceId: device.value.id })
 }
 
 function adjustVolume(delta: number) {
@@ -83,11 +84,12 @@ function adjustVolume(delta: number) {
 function confirmVolume() {
   if (!device.value || !hasPendingVolume.value || pendingVolume.value === null) return
   const totalMl = Math.max(1, Math.round(pendingVolume.value))
+  const targetTpm = pendingSetpoint.value ?? device.value.targetTpm
   store.updateDevice(device.value.id, { totalMl })
   const updated = store.findDevice(device.value.id)
   if (updated) tabs.syncTab(updated)
-  realtime.sendCommand(device.value.id, 'set', { volume: totalMl })
-  notify.triggerToast({ title: 'Perintah volume dikirim', message: `${device.value.id} Â· volume ${totalMl} mL`, level: 'info', deviceId: device.value.id })
+  realtime.sendCommand(device.value.id, 'set', { tpm: targetTpm, servoAngle: toServoAngle(targetTpm), volume: totalMl })
+  notify.triggerToast({ title: 'Perintah volume dikirim', message: `${device.value.id} · volume ${totalMl} mL`, level: 'info', deviceId: device.value.id })
 }
 
 function togglePause() {
