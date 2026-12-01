@@ -81,6 +81,15 @@ function hasDeviceId(value: Record<string, unknown>): boolean {
 
 export function isServerInfusPayload(value: unknown): value is ServerInfusPayload {
   if (!isRecord(value) || !isRecord(value.data)) return false
+  const servoAngle = typeof value.data.servoAngle === 'number'
+    ? value.data.servoAngle
+    : typeof value.data.servo === 'number'
+      ? value.data.servo
+      : undefined
+  if (servoAngle === undefined) return false
+  // Normalize firmware payloads that send `servo` instead of `servoAngle`.
+  if (typeof value.data.servoAngle !== 'number') value.data.servoAngle = servoAngle
+
   return hasDeviceId(value)
     && typeof value.patientId === 'string'
     && typeof value.roomId === 'string'

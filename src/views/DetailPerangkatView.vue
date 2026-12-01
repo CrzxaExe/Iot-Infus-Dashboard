@@ -18,6 +18,13 @@ const realtime = useRealtimeStore()
 const device = computed(() => store.findDevice(String(route.params.id)))
 const level = computed(() => device.value ? store.getLevel(device.value) : 'normal')
 const lastCommand = computed(() => device.value ? realtime.commandForDevice(device.value.id) : undefined)
+const pendingSetpoint = ref<number | null>(null)
+const displaySetpoint = computed(() => pendingSetpoint.value ?? (device.value?.targetTpm ?? 0))
+const hasPendingSetpoint = computed(() => pendingSetpoint.value !== null && device.value !== undefined && pendingSetpoint.value !== device.value.targetTpm)
+watch(() => device.value?.id, () => { pendingSetpoint.value = null })
+watch(() => device.value?.targetTpm ?? null, (current) => {
+  if (pendingSetpoint.value !== null && current === pendingSetpoint.value) pendingSetpoint.value = null
+})
 function formatSampleTime(value: string) {
   const timestamp = Date.parse(value)
   return Number.isNaN(timestamp) ? value : new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(timestamp)
@@ -43,15 +50,18 @@ const hoveredPoint = ref<(typeof trendPoints.value)[number] | null>(null)
 watch(device, (value) => { if (value) tabs.openTab(value) }, { immediate: true })
 function adjust(delta: number) {
   if (!device.value) return
-  const targetTpm = Math.min(60, Math.max(1, tpmOf(device.value) + delta))
-  const telemetry = device.value.telemetry
-    ? { ...device.value.telemetry, data: { ...device.value.telemetry.data, tpm: targetTpm, servoAngle: toServoAngle(targetTpm) } }
-    : undefined
-  store.updateDevice(device.value.id, { targetTpm, rateTpm: targetTpm, ...(telemetry ? { telemetry } : {}) })
+  const current = pendingSetpoint.value ?? device.value.targetTpm
+  pendingSetpoint.value = Math.min(60, Math.max(1, current + delta))
+}
+
+function confirmSetpoint() {
+  if (!device.value || !hasPendingSetpoint.value || pendingSetpoint.value === null) return
+  const targetTpm = pendingSetpoint.value
+  store.updateDevice(device.value.id, { targetTpm })
   const updated = store.findDevice(device.value.id)
   if (updated) tabs.syncTab(updated)
   realtime.sendCommand(device.value.id, 'set', { tpm: targetTpm, servoAngle: toServoAngle(targetTpm) })
-  notify.triggerToast({ title: 'Perintah laju dikirim', message: `${device.value.id} · target ${targetTpm} tpm`, level: 'info', deviceId: device.value.id })
+  notify.triggerToast({ title: 'Perintah setpoint dikirim', message: `${device.value.id} · setpoint ${targetTpm} TPM`, level: 'info', deviceId: device.value.id })
 }
 
 function togglePause() {
@@ -98,7 +108,7 @@ function replace() {
         <text x="38" y="178" font-size="10" fill="#001412">{{ trendStartLabel }}</text>
         <text x="450" y="178" font-size="10" fill="#001412">{{ trendEndLabel }}</text>
       </svg><p v-else class="grid h-48 place-items-center border border-dashed border-outline-variant text-sm text-muted">Data tren volume belum tersedia.</p></div></div>
-      <div class="rounded-[10px] border border-[#C6DED6]/65 bg-surface p-5 shadow-[0_2px_12px_rgba(0,20,18,0.04)]"><h2 class="font-display text-xl">Kendali perangkat</h2><div class="mt-5 border-b border-outline-variant pb-4"><p class="mb-2 text-xs font-semibold uppercase">Target laju tetes</p><div class="flex items-center gap-3"><button class="h-10 w-10 rounded-[8px] border border-outline-variant text-xl hover:bg-secondary-container/55 disabled:cursor-not-allowed disabled:opacity-40" @click="adjust(-1)">−</button><strong class="min-w-20 text-center font-telemetry text-2xl">{{ tpmOf(device) }} <small class="text-xs">tpm</small></strong><button class="h-10 w-10 rounded-[8px] border border-outline-variant text-xl hover:bg-secondary-container/55 disabled:cursor-not-allowed disabled:opacity-40" @click="adjust(1)">+</button></div></div><div class="mt-4 flex flex-col gap-2"><button class="w-full rounded-[8px] border border-secondary-container bg-secondary-container/55 px-4 py-3 text-xs font-bold uppercase text-secondary hover:bg-primary hover:text-on-primary disabled:cursor-not-allowed disabled:opacity-40" @click="togglePause">{{ device.paused ? 'Lanjutkan aliran' : 'Jeda aliran' }}</button><button class="w-full rounded-[8px] bg-primary px-4 py-3 text-xs font-bold uppercase text-on-primary hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40" @click="replace">Tandai cairan diganti / reset volume</button></div><p class="mt-3 rounded-[6px] bg-secondary-container p-2 text-[10px] leading-relaxed text-secondary">{{ lastCommand ? `Perintah terakhir: ${realtime.statusLabel(lastCommand.status)}` + (lastCommand.error ? ` · ${lastCommand.error}` : '') : 'Perintah dikirim lewat command/<id> dan dikonfirmasi perangkat melalui acknowledgement.' }}</p></div></section>
+      <div class="rounded-[10px] border border-[#C6DED6]/65 bg-surface p-5 shadow-[0_2px_12px_rgba(0,20,18,0.04)]"><h2 class="font-display text-xl">Kendali perangkat</h2><div class="mt-5 border-b border-outline-variant pb-4"><p class="mb-2 text-xs font-semibold uppercase">Setpoint perangkat (TPM)</p><div class="flex items-center gap-3"><button class="h-10 w-10 rounded-[8px] border border-outline-variant text-xl hover:bg-secondary-container/55 disabled:cursor-not-allowed disabled:opacity-40" @click="adjust(-1)">−</button><strong class="min-w-20 text-center font-telemetry text-2xl">{{ displaySetpoint }} <small class="text-xs">tpm</small></strong><button class="h-10 w-10 rounded-[8px] border border-outline-variant text-xl hover:bg-secondary-container/55 disabled:cursor-not-allowed disabled:opacity-40" @click="adjust(1)">+</button></div><p class="mt-2 text-[10px] text-muted">TPM terukur saat ini: <span class="font-telemetry">{{ tpmOf(device) }} tpm</span></p><button v-if="hasPendingSetpoint" class="mt-3 w-full rounded-[8px] bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary hover:bg-secondary" @click="confirmSetpoint">Konfirmasi &amp; kirim setpoint</button><p v-if="hasPendingSetpoint" class="mt-2 text-[10px] text-muted">Setpoint berubah lokal. Tekan konfirmasi untuk publish command ke broker MQTT.</p></div><div class="mt-4 flex flex-col gap-2"><button class="w-full rounded-[8px] border border-secondary-container bg-secondary-container/55 px-4 py-3 text-xs font-bold uppercase text-secondary hover:bg-primary hover:text-on-primary disabled:cursor-not-allowed disabled:opacity-40" @click="togglePause">{{ device.paused ? 'Lanjutkan aliran' : 'Jeda aliran' }}</button><button class="w-full rounded-[8px] bg-primary px-4 py-3 text-xs font-bold uppercase text-on-primary hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40" @click="replace">Tandai cairan diganti / reset volume</button></div><p class="mt-3 rounded-[6px] bg-secondary-container p-2 text-[10px] leading-relaxed text-secondary">{{ lastCommand ? `Perintah terakhir: ${realtime.statusLabel(lastCommand.status)}` + (lastCommand.error ? ` · ${lastCommand.error}` : '') : 'Perintah dikirim lewat command/<id> dan dikonfirmasi perangkat melalui acknowledgement.' }}</p></div></section>
   </div>
   <div v-else class="rounded-[10px] border border-[#C6DED6]/65 bg-surface p-10 text-center shadow-[0_2px_12px_rgba(0,20,18,0.04)]"><h1 class="font-display text-2xl">Perangkat tidak ditemukan</h1><p class="mt-2 text-sm text-muted">Perangkat dengan ID tersebut tidak tersedia.</p><button class="mt-5 rounded-[8px] bg-primary px-4 py-2 text-xs font-bold text-on-primary" @click="router.push('/devices')">Kembali ke perangkat</button></div>
 </template>
