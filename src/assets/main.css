@@ -80,6 +80,15 @@
 .modal-fade-enter-active, .modal-fade-leave-active { transition: opacity 200ms cubic-bezier(.2,0,0,1); }
 .modal-fade-enter-from, .modal-fade-leave-to { opacity: 0; }
 
+@keyframes shakeX {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+.animate-shake { animation: shakeX 280ms ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
